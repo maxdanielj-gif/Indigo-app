@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -26,6 +28,89 @@ android {
             keyAlias = "androiddebugkey"
             keyPassword = "android"
         }
+        create("release") {
+            val keystoreProps = Properties()
+            listOf("keystore.properties", "signing.properties")
+                .map { rootProject.file(it) }
+                .firstOrNull { it.exists() }
+                ?.inputStream()
+                ?.use { keystoreProps.load(it) }
+
+            fun resolveSigningProp(vararg keys: String): String? {
+                for (key in keys) {
+                    val fromGradle = project.findProperty(key)?.toString()?.trim()
+                    if (!fromGradle.isNullOrEmpty()) return fromGradle
+                    val fromEnv = System.getenv(key)?.trim()
+                    if (!fromEnv.isNullOrEmpty()) return fromEnv
+                    val fromFile = keystoreProps.getProperty(key)?.trim()
+                    if (!fromFile.isNullOrEmpty()) return fromFile
+                }
+                return null
+            }
+
+            val storePath = resolveSigningProp(
+                "RELEASE_STORE_FILE",
+                "releaseStoreFile",
+                "KEYSTORE_PATH",
+                "KEYSTORE_FILE",
+                "RELEASE_KEYSTORE_PATH",
+                "RELEASE_KEYSTORE_FILE",
+                "ANDROID_KEYSTORE_PATH",
+                "ANDROID_KEYSTORE_FILE",
+                "UPLOAD_KEYSTORE_PATH",
+                "UPLOAD_KEYSTORE_FILE",
+                "SIGNING_STORE_FILE",
+                "SIGNING_KEYSTORE_PATH",
+                "STORE_FILE",
+                "storeFile"
+            )
+            val resolvedFile = if (storePath != null) {
+                rootProject.file(storePath).takeIf { it.exists() } ?: file(storePath)
+            } else {
+                listOf(
+                    rootProject.file("release.keystore"),
+                    rootProject.file("upload.keystore"),
+                    rootProject.file("upload-keystore.jks"),
+                    rootProject.file("keystore.jks"),
+                    rootProject.file("release.jks"),
+                    file("release.keystore")
+                ).firstOrNull { it.exists() }
+            }
+
+            if (resolvedFile != null) {
+                storeFile = resolvedFile
+            }
+            storePassword = resolveSigningProp(
+                "RELEASE_STORE_PASSWORD",
+                "releaseStorePassword",
+                "KEYSTORE_PASSWORD",
+                "RELEASE_KEYSTORE_PASSWORD",
+                "ANDROID_KEYSTORE_PASSWORD",
+                "UPLOAD_KEYSTORE_PASSWORD",
+                "SIGNING_STORE_PASSWORD",
+                "STORE_PASSWORD",
+                "storePassword"
+            )
+            keyAlias = resolveSigningProp(
+                "RELEASE_KEY_ALIAS",
+                "releaseKeyAlias",
+                "KEY_ALIAS",
+                "RELEASE_ALIAS",
+                "ANDROID_KEY_ALIAS",
+                "UPLOAD_KEY_ALIAS",
+                "SIGNING_KEY_ALIAS",
+                "keyAlias"
+            )
+            keyPassword = resolveSigningProp(
+                "RELEASE_KEY_PASSWORD",
+                "releaseKeyPassword",
+                "KEY_PASSWORD",
+                "ANDROID_KEY_PASSWORD",
+                "UPLOAD_KEY_PASSWORD",
+                "SIGNING_KEY_PASSWORD",
+                "keyPassword"
+            )
+        }
     }
 
     buildTypes {
@@ -33,6 +118,10 @@ android {
             signingConfig = signingConfigs.getByName("debugConfig")
         }
         release {
+            val releaseSigning = signingConfigs.getByName("release")
+            if (releaseSigning.storeFile != null) {
+                signingConfig = releaseSigning
+            }
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
