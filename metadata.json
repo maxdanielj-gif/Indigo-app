@@ -1,0 +1,8 @@
+{
+  "name": "indigo AI",
+  "description": "Personal AI companion with customizable personas, persistent memory, journal reflections, knowledge base, and cloud sync.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
