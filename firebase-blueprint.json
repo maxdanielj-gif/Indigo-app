@@ -1,52 +1,146 @@
 {
-  "collections": [
-    {
-      "name": "indigo_backups",
-      "route": "indigo_backups/{userId}",
-      "description": "User database backups for everything except large media.",
-      "fields": [],
-      "rules": [
-        {
-          "type": "read",
-          "condition": "request.auth != null && request.auth.uid == userId"
-        },
-        {
-          "type": "write",
-          "condition": "request.auth != null && request.auth.uid == userId"
-        }
-      ]
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile and companion preferences.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "description": "User display name (1-80 chars)" },
+        "info": { "type": "string", "description": "User background and context (0-2000 chars)" },
+        "preferences": { "type": "string", "description": "Communication preferences (0-2000 chars)" },
+        "appearance": { "type": "string", "description": "Optional appearance notes (0-1000 chars)" },
+        "locationOverride": { "type": "string", "description": "Optional location context (0-200 chars)" },
+        "activePersonaId": { "type": "string", "description": "Currently selected persona document ID (0-128 chars)" },
+        "showTimestamps": { "type": "boolean", "description": "Show message timestamps in chat" },
+        "autoMemoryExtraction": { "type": "boolean", "description": "Automatically extract key memories from chat" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())" }
+      },
+      "required": ["name", "info", "preferences", "appearance", "locationOverride", "activePersonaId", "showTimestamps", "autoMemoryExtraction", "createdAt", "updatedAt"]
     },
-    {
-      "name": "indigo_gallery_manifests",
-      "route": "indigo_gallery_manifests/{userId}",
-      "description": "User gallery image manifests.",
-      "fields": [],
-      "rules": [
-        {
-          "type": "read",
-          "condition": "request.auth != null && request.auth.uid == userId"
-        },
-        {
-          "type": "write",
-          "condition": "request.auth != null && request.auth.uid == userId"
-        }
-      ]
+    "AiPersona": {
+      "title": "AiPersona",
+      "description": "Customizable AI companion persona.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "description": "Persona name (1-80 chars)" },
+        "personality": { "type": "string", "description": "Core personality traits (0-2000 chars)" },
+        "backstory": { "type": "string", "description": "Persona backstory (0-3000 chars)" },
+        "appearance": { "type": "string", "description": "Visual persona description (0-1500 chars)" },
+        "speakingStyle": { "type": "string", "description": "Speaking cadence and style (0-1000 chars)" },
+        "goals": { "type": "string", "description": "Companion goals (0-1000 chars)" },
+        "coreValues": { "type": "string", "description": "Core values (0-1000 chars)" },
+        "likes": { "type": "string", "description": "Likes (0-1000 chars)" },
+        "dislikes": { "type": "string", "description": "Dislikes (0-1000 chars)" },
+        "responseLength": { "type": "string", "enum": ["short", "medium", "long"] },
+        "responseTone": { "type": "string", "enum": ["friendly", "formal", "humorous", "serious"] },
+        "knowsItsAi": { "type": "boolean" },
+        "timeAwareness": { "type": "boolean" },
+        "autoReadMessages": { "type": "boolean" },
+        "temperature": { "type": "number", "description": "Sampling temperature (0.0-2.0)" },
+        "modelName": { "type": "string", "enum": ["gemini-4-hydrogen", "gemini-3.5-flash-lite", "gemini-3.8-flash"] },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())" }
+      },
+      "required": ["name", "personality", "backstory", "appearance", "speakingStyle", "goals", "coreValues", "likes", "dislikes", "responseLength", "responseTone", "knowsItsAi", "timeAwareness", "autoReadMessages", "temperature", "modelName", "createdAt", "updatedAt"]
     },
-    {
-      "name": "indigo_kb_manifests",
-      "route": "indigo_kb_manifests/{userId}",
-      "description": "User knowledge base manifests.",
-      "fields": [],
-      "rules": [
-        {
-          "type": "read",
-          "condition": "request.auth != null && request.auth.uid == userId"
-        },
-        {
-          "type": "write",
-          "condition": "request.auth != null && request.auth.uid == userId"
-        }
-      ]
+    "ChatSession": {
+      "title": "ChatSession",
+      "description": "A conversation session belonging to a user and persona.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "description": "Session title (1-120 chars)" },
+        "personaId": { "type": "string", "description": "Persona ID (1-128 chars)" },
+        "lastMessagePreview": { "type": "string", "description": "Preview of last message (0-300 chars)" },
+        "messageCount": { "type": "integer", "description": "Number of messages in session" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())" }
+      },
+      "required": ["title", "personaId", "lastMessagePreview", "messageCount", "createdAt", "updatedAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Individual message inside a chat session.",
+      "type": "object",
+      "properties": {
+        "role": { "type": "string", "enum": ["user", "model"] },
+        "content": { "type": "string", "description": "Message text content (1-20000 chars)" },
+        "hasImageAttachment": { "type": "boolean" },
+        "rating": { "type": "string", "enum": ["none", "up", "down"] },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Optional server timestamp (FieldValue.serverTimestamp())" }
+      },
+      "required": ["role", "content", "hasImageAttachment", "rating", "createdAt"]
+    },
+    "Memory": {
+      "title": "Memory",
+      "description": "Persistent companion memory item.",
+      "type": "object",
+      "properties": {
+        "personaId": { "type": "string", "description": "Persona ID (1-128 chars)" },
+        "content": { "type": "string", "description": "Memory text (1-2000 chars)" },
+        "strength": { "type": "integer", "description": "Memory strength 1-10" },
+        "important": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())" }
+      },
+      "required": ["personaId", "content", "strength", "important", "createdAt", "updatedAt"]
+    },
+    "JournalEntry": {
+      "title": "JournalEntry",
+      "description": "AI companion reflection journal entry.",
+      "type": "object",
+      "properties": {
+        "personaId": { "type": "string", "description": "Persona ID (1-128 chars)" },
+        "content": { "type": "string", "description": "Journal entry text (1-8000 chars)" },
+        "autoGenerated": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())" }
+      },
+      "required": ["personaId", "content", "autoGenerated", "createdAt", "updatedAt"]
+    },
+    "KnowledgeDocument": {
+      "title": "KnowledgeDocument",
+      "description": "User-provided knowledge note referenced by the companion.",
+      "type": "object",
+      "properties": {
+        "personaId": { "type": "string", "description": "Persona ID (1-128 chars)" },
+        "name": { "type": "string", "description": "Document title (1-160 chars)" },
+        "content": { "type": "string", "description": "Document text content (1-25000 chars)" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())" }
+      },
+      "required": ["personaId", "name", "content", "createdAt", "updatedAt"]
     }
-  ]
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Per-user profile and companion settings."
+    },
+    "/users/{userId}/personas/{personaId}": {
+      "schema": { "$ref": "#/entities/AiPersona" },
+      "description": "Saved AI companion personas owned by the user."
+    },
+    "/users/{userId}/sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/ChatSession" },
+      "description": "Chat sessions owned by the user."
+    },
+    "/users/{userId}/sessions/{sessionId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Messages inside a user's chat session."
+    },
+    "/users/{userId}/memories/{memoryId}": {
+      "schema": { "$ref": "#/entities/Memory" },
+      "description": "Persistent AI memories owned by the user."
+    },
+    "/users/{userId}/journal/{entryId}": {
+      "schema": { "$ref": "#/entities/JournalEntry" },
+      "description": "AI companion journal entries owned by the user."
+    },
+    "/users/{userId}/knowledge/{docId}": {
+      "schema": { "$ref": "#/entities/KnowledgeDocument" },
+      "description": "User knowledge documents owned by the user."
+    }
+  }
 }

@@ -2,22 +2,304 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
-    // indigo_backups collection
-    match /indigo_backups/{userId} {
-      allow read: if request.auth != null && request.auth.uid == userId;
-      allow write: if request.auth != null && request.auth.uid == userId;
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
     }
 
-    // indigo_gallery_manifests collection
-    match /indigo_gallery_manifests/{userId} {
-      allow read: if request.auth != null && request.auth.uid == userId;
-      allow write: if request.auth != null && request.auth.uid == userId;
+    // Core security primitives
+    function isSignedIn() {
+      return request.auth != null;
     }
 
-    // indigo_kb_manifests collection
-    match /indigo_kb_manifests/{userId} {
-      allow read: if request.auth != null && request.auth.uid == userId;
-      allow write: if request.auth != null && request.auth.uid == userId;
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    // Entity Validation Blueprints
+
+    function isValidUserProfile(data) {
+      return data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+             data.info is string && data.info.size() <= 2000 &&
+             data.preferences is string && data.preferences.size() <= 2000 &&
+             data.appearance is string && data.appearance.size() <= 1000 &&
+             data.locationOverride is string && data.locationOverride.size() <= 200 &&
+             data.activePersonaId is string && data.activePersonaId.size() <= 128 &&
+             data.showTimestamps is bool &&
+             data.autoMemoryExtraction is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAiPersona(data) {
+      return data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+             data.personality is string && data.personality.size() <= 2000 &&
+             data.backstory is string && data.backstory.size() <= 3000 &&
+             data.appearance is string && data.appearance.size() <= 1500 &&
+             data.speakingStyle is string && data.speakingStyle.size() <= 1000 &&
+             data.goals is string && data.goals.size() <= 1000 &&
+             data.coreValues is string && data.coreValues.size() <= 1000 &&
+             data.likes is string && data.likes.size() <= 1000 &&
+             data.dislikes is string && data.dislikes.size() <= 1000 &&
+             data.responseLength in ['short', 'medium', 'long'] &&
+             data.responseTone in ['friendly', 'formal', 'humorous', 'serious'] &&
+             data.knowsItsAi is bool &&
+             data.timeAwareness is bool &&
+             data.autoReadMessages is bool &&
+             data.temperature is number && data.temperature >= 0.0 && data.temperature <= 2.0 &&
+             data.modelName in ['gemini-4-hydrogen', 'gemini-3.5-flash-lite', 'gemini-3.8-flash'] &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidChatSession(data) {
+      return data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+             data.personaId is string && data.personaId.size() >= 1 && data.personaId.size() <= 128 &&
+             data.lastMessagePreview is string && data.lastMessagePreview.size() <= 300 &&
+             data.messageCount is int && data.messageCount >= 0 && data.messageCount <= 100000 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidChatMessage(data) {
+      return data.role in ['user', 'model'] &&
+             data.content is string && data.content.size() >= 1 && data.content.size() <= 20000 &&
+             data.hasImageAttachment is bool &&
+             data.rating in ['none', 'up', 'down'] &&
+             isValidTimestamp(data.createdAt) &&
+             (!('updatedAt' in data) || isValidTimestamp(data.updatedAt));
+    }
+
+    function isValidMemory(data) {
+      return data.personaId is string && data.personaId.size() >= 1 && data.personaId.size() <= 128 &&
+             data.content is string && data.content.size() >= 1 && data.content.size() <= 2000 &&
+             data.strength is int && data.strength >= 1 && data.strength <= 10 &&
+             data.important is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidJournalEntry(data) {
+      return data.personaId is string && data.personaId.size() >= 1 && data.personaId.size() <= 128 &&
+             data.content is string && data.content.size() >= 1 && data.content.size() <= 8000 &&
+             data.autoGenerated is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidKnowledgeDocument(data) {
+      return data.personaId is string && data.personaId.size() >= 1 && data.personaId.size() <= 128 &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 160 &&
+             data.content is string && data.content.size() >= 1 && data.content.size() <= 25000 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    // 1. User Profile Document
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().keys().hasAll([
+                         'name', 'info', 'preferences', 'appearance',
+                         'locationOverride', 'activePersonaId',
+                         'showTimestamps', 'autoMemoryExtraction',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'name', 'info', 'preferences', 'appearance',
+                         'locationOverride', 'activePersonaId',
+                         'showTimestamps', 'autoMemoryExtraction',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidUserProfile(incoming());
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'name', 'info', 'preferences', 'appearance',
+                         'locationOverride', 'activePersonaId',
+                         'showTimestamps', 'autoMemoryExtraction', 'updatedAt'
+                       ]);
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      // 2. AI Personas
+      match /personas/{personaId} {
+        allow get: if isOwner(userId) && isValidId(personaId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(personaId) &&
+                         incoming().keys().hasAll([
+                           'name', 'personality', 'backstory', 'appearance',
+                           'speakingStyle', 'goals', 'coreValues', 'likes', 'dislikes',
+                           'responseLength', 'responseTone', 'knowsItsAi',
+                           'timeAwareness', 'autoReadMessages', 'temperature',
+                           'modelName', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'name', 'personality', 'backstory', 'appearance',
+                           'speakingStyle', 'goals', 'coreValues', 'likes', 'dislikes',
+                           'responseLength', 'responseTone', 'knowsItsAi',
+                           'timeAwareness', 'autoReadMessages', 'temperature',
+                           'modelName', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidAiPersona(incoming());
+        allow update: if isOwner(userId) &&
+                         isValidId(personaId) &&
+                         isValidAiPersona(incoming()) &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'name', 'personality', 'backstory', 'appearance',
+                           'speakingStyle', 'goals', 'coreValues', 'likes', 'dislikes',
+                           'responseLength', 'responseTone', 'knowsItsAi',
+                           'timeAwareness', 'autoReadMessages', 'temperature',
+                           'modelName', 'updatedAt'
+                         ]);
+        allow delete: if isOwner(userId) && isValidId(personaId);
+      }
+
+      // 3. Chat Sessions & Messages
+      match /sessions/{sessionId} {
+        allow get: if isOwner(userId) && isValidId(sessionId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(sessionId) &&
+                         incoming().keys().hasAll([
+                           'title', 'personaId', 'lastMessagePreview',
+                           'messageCount', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'title', 'personaId', 'lastMessagePreview',
+                           'messageCount', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidChatSession(incoming());
+        allow update: if isOwner(userId) &&
+                         isValidId(sessionId) &&
+                         isValidChatSession(incoming()) &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().personaId == existing().personaId &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'title', 'lastMessagePreview', 'messageCount', 'updatedAt'
+                         ]);
+        allow delete: if isOwner(userId) && isValidId(sessionId);
+
+        match /messages/{messageId} {
+          allow get: if isOwner(userId) && isValidId(sessionId) && isValidId(messageId);
+          allow list: if isOwner(userId) && isValidId(sessionId);
+          allow create: if isOwner(userId) &&
+                           isValidId(sessionId) &&
+                           isValidId(messageId) &&
+                           incoming().keys().hasAll([
+                             'role', 'content', 'hasImageAttachment', 'rating', 'createdAt'
+                           ]) &&
+                           incoming().keys().hasOnly([
+                             'role', 'content', 'hasImageAttachment', 'rating', 'createdAt', 'updatedAt'
+                           ]) &&
+                           isValidChatMessage(incoming());
+          allow update: if isOwner(userId) &&
+                           isValidId(sessionId) &&
+                           isValidId(messageId) &&
+                           isValidChatMessage(incoming()) &&
+                           incoming().role == existing().role &&
+                           incoming().createdAt == existing().createdAt &&
+                           incoming().hasImageAttachment == existing().hasImageAttachment &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'content', 'rating', 'updatedAt'
+                           ]);
+          allow delete: if isOwner(userId) && isValidId(sessionId) && isValidId(messageId);
+        }
+      }
+
+      // 4. Memories
+      match /memories/{memoryId} {
+        allow get: if isOwner(userId) && isValidId(memoryId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(memoryId) &&
+                         incoming().keys().hasAll([
+                           'personaId', 'content', 'strength', 'important', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'personaId', 'content', 'strength', 'important', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidMemory(incoming());
+        allow update: if isOwner(userId) &&
+                         isValidId(memoryId) &&
+                         isValidMemory(incoming()) &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().personaId == existing().personaId &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'content', 'strength', 'important', 'updatedAt'
+                         ]);
+        allow delete: if isOwner(userId) && isValidId(memoryId);
+      }
+
+      // 5. Journal Entries
+      match /journal/{entryId} {
+        allow get: if isOwner(userId) && isValidId(entryId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(entryId) &&
+                         incoming().keys().hasAll([
+                           'personaId', 'content', 'autoGenerated', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'personaId', 'content', 'autoGenerated', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidJournalEntry(incoming());
+        allow update: if isOwner(userId) &&
+                         isValidId(entryId) &&
+                         isValidJournalEntry(incoming()) &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().personaId == existing().personaId &&
+                         incoming().autoGenerated == existing().autoGenerated &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'content', 'updatedAt'
+                         ]);
+        allow delete: if isOwner(userId) && isValidId(entryId);
+      }
+
+      // 6. Knowledge Base Documents
+      match /knowledge/{docId} {
+        allow get: if isOwner(userId) && isValidId(docId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(docId) &&
+                         incoming().keys().hasAll([
+                           'personaId', 'name', 'content', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'personaId', 'name', 'content', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidKnowledgeDocument(incoming());
+        allow update: if isOwner(userId) &&
+                         isValidId(docId) &&
+                         isValidKnowledgeDocument(incoming()) &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().personaId == existing().personaId &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'name', 'content', 'updatedAt'
+                         ]);
+        allow delete: if isOwner(userId) && isValidId(docId);
+      }
     }
   }
 }
